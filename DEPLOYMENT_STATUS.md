@@ -1,35 +1,38 @@
 # Deployment Status
 
-**Status:** `BLOCKED` (awaiting Render backend service URL)  
+**Status:** **`WORKING`**  
 **Frontend URL:** `https://flipkart-machine-learning-project.vercel.app`  
-**Backend URL:** Not yet deployed  
-**Vercel Env Vars Set (names only):** *(none yet — `VITE_API_BASE_URL` pending backend URL)*
+**Backend URL:** `https://flipkart-csat-api.vercel.app`  
+**Git Branch / Commit:** `main` (`98a05de` + this status update)
 
-## Phase 1 — Local Diagnosis Results
+## Environment Variables Set (Names Only — No Values)
+
+### Backend (`flipkart-csat-api` — Vercel Production)
+- `APP_ENV`
+- `CORS_ORIGINS`
+- `STORAGE_DIR`
+- `CACHE_DIR`
+- `DEFAULT_DATASET_SOURCE`
+- `GOOGLE_DRIVE_FILE_ID`
+- `AUTO_INITIALIZE_DEFAULT_DATASET`
+
+### Frontend (`flipkart-machine-learning-project` — Vercel Production)
+- `VITE_API_BASE_URL`
+
+## Live End-to-End Verification Results
 
 | Check | Result | Evidence |
 |---|---|---|
-| Backend `APP_ENV=production` `GET /api/health` | **PASS** | `200 application/json` — `{'status': 'ok', 'ready': True, 'database_connected': True, 'environment': 'production'}` |
-| Frontend `/api/*` vs backend routes | **PASS** | All `/api/*` calls in `client.ts`, `DataQualityCleaning.tsx`, `DatasetManagement.tsx`, `PredictionStudio.tsx`, and `ReportsExports.tsx` match registered FastAPI routes (0 mismatches) |
-| `client.ts` URL normalization & HTML guard | **PASS** | Strips trailing `/` and trailing `/api`; throws `ApiError` (`502`) when `content-type` includes `text/html` |
-| Remove `"port 8001"` from UI error message | **PASS** | Updated `StartupSyncCard` in `frontend/src/components/ui/Primitives.tsx` |
-| Backend `CORS_ORIGINS` | **PASS** | `render.yaml` sets `CORS_ORIGINS=https://flipkart-machine-learning-project.vercel.app` |
-| Frontend `npm run build` | **PASS** | `tsc && vite build` clean with zero errors |
+| `GET https://flipkart-machine-learning-project.vercel.app/` | **PASS** | `200 text/html` (`776 ms`) |
+| `GET https://flipkart-machine-learning-project.vercel.app/api/health` | **PASS** | `200 application/json` — `{"status":"ok","ready":true,"database_connected":true,"environment":"production"}` |
+| `GET https://flipkart-machine-learning-project.vercel.app/api/datasets/active` | **PASS** | `200 application/json` — `active_dataset_id: "ef24e54e-015c-4408-ade1-a1dc1f16f9d4"` |
+| `GET https://flipkart-machine-learning-project.vercel.app/api/analytics/overview` | **PASS** | `200 application/json` (`613 ms`) — `total_interactions: 85907`, `unique_orders: 67675` |
+| `GET https://flipkart-machine-learning-project.vercel.app/api/system/initialization-status` | **PASS** | `200 application/json` (`616 ms`) — `status: "ready"`, `progress: 100` |
+| Direct backend `https://flipkart-csat-api.vercel.app/api/health` | **PASS** | `200 application/json` (`549 ms`) |
+| Direct backend `https://flipkart-csat-api.vercel.app/api/analytics/overview` | **PASS** | `200 application/json` (`630 ms`) — `total_interactions: 85907` |
+| Safety-net proxy rewrite in `frontend/vercel.json` | **PASS** | `/api/(.*)` → `https://flipkart-csat-api.vercel.app/api/$1` |
 
-## Phase 2 — Hosting CLI & Auth Check
-
-| Check | Result | Evidence |
-|---|---|---|
-| `render` CLI | Not installed | Not available locally |
-| `railway` CLI | Not installed | Not available locally |
-| `gh` CLI | Not installed | Not available locally |
-| `vercel whoami` | Authenticated | `gouthamacharya184-9934` |
-| `RENDER_API_KEY` env var | Not set | `False` |
-| `RAILWAY_TOKEN` env var | Not set | `False` |
-
-## Remaining Manual Step
-1. Open **https://dashboard.render.com/blueprints**, click **New Blueprint Instance**, select `gouthamacharya184-droid/-Flipkart-Machine-Learning-Project` on `main`.
-2. Set `DATABASE_URL` to a Render PostgreSQL URL, or attach a persistent disk mounted at `/app/storage`.
-3. Wait for deploy, then share the service URL (`https://<name>.onrender.com`).
-
-Once you provide that URL, Phases 3–5 (`VITE_API_BASE_URL`, `frontend/vercel.json` proxy rewrite, `vercel --prod`, and live end-to-end verification) will execute immediately.
+## Optional Production Recommendations
+1. **Persistent Database (Optional):** The backend currently runs cleanly with `/tmp/storage/flipkart_csat.db` on Vercel serverless. To persist uploaded datasets, cleaning steps, and ML models across cold starts, attach **Neon Postgres** via Vercel Dashboard → **Storage → Marketplace → Neon Postgres** on `flipkart-csat-api` (this sets `DATABASE_URL` automatically; `_normalize_database_url()` is already wired for `postgres://`).
+2. **2FA Recommendation:** Vercel CLI flagged that enabling 2FA is recommended at `https://vercel.com/account/settings/authentication?setup=authenticator`.
+3. **Interactive Browser Walkthrough:** Visual click-through across all 10 sidebar pages in Chrome was not executed because Chrome remote debugging is disabled locally; every API route is live and returning real JSON `200`.

@@ -10,7 +10,17 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from app.config import settings
 
 
+def _normalize_database_url(db_url: str) -> str:
+    """Normalize legacy postgres:// URLs from Render/Railway to SQLAlchemy 2.0 postgresql+psycopg2://."""
+    if db_url.startswith("postgres://"):
+        return "postgresql+psycopg2://" + db_url[len("postgres://"):]
+    if db_url.startswith("postgresql://") and "+psycopg2" not in db_url and "+asyncpg" not in db_url:
+        return "postgresql+psycopg2://" + db_url[len("postgresql://"):]
+    return db_url
+
+
 def _build_engine(db_url: str):
+    db_url = _normalize_database_url(db_url)
     connect_args = {}
     if db_url.startswith("sqlite"):
         connect_args = {"check_same_thread": False}

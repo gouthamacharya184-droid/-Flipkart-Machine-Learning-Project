@@ -11,7 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 
-RUN mkdir -p /app/storage/originals /app/storage/cleaned /app/storage/models /app/storage/reports /app/storage/temp
+RUN mkdir -p /app/storage/originals /app/storage/cleaned /app/storage/models /app/storage/reports /app/storage/temp /app/storage/cache
 
 EXPOSE 8001
 

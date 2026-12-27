@@ -16,6 +16,6 @@ services:
       - key: GOOGLE_DRIVE_FILE_ID
         value: 1EaAhfF8_HV2mAvyXHdERI1pguwtrYoLg
       - key: CORS_ORIGINS
-        sync: false
+        value: https://flipkart-machine-learning-project.vercel.app
       - key: DATABASE_URL
         sync: false

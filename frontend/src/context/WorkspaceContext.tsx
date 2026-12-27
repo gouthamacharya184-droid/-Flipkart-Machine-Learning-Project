@@ -15,6 +15,7 @@ interface WorkspaceContextValue {
   defaultStatus: DefaultDatasetStatus | undefined;
   loadingDefaultStatus: boolean;
   isResolvingActive: boolean;
+  backendError: string | null;
   refreshDefaultDataset: () => Promise<void>;
   restoreDefaultDataset: () => Promise<void>;
   recoverActiveDataset: () => Promise<string | null>;
@@ -59,17 +60,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [minAgentSamples, setMinAgentSamples] = useState<number>(20);
 
   // Authoritative backend active dataset resolution (source of truth)
+  const pollStartRef = useRef<number>(Date.now());
   const {
     data: activeRes,
     isLoading: loadingActive,
+    error: activeError,
     refetch: refetchActive,
   } = useQuery({
     queryKey: ['active-dataset'],
     queryFn: api.getActiveDataset,
     staleTime: 0,
+    retry: 1,
     refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
       const st = query.state.data?.status;
-      return st === 'idle' || st === 'initializing' ? 1000 : false;
+      if (st !== 'idle' && st !== 'initializing') return false;
+      if (Date.now() - pollStartRef.current > 90000) return false;
+      return 1500;
     },
   });
 
@@ -77,21 +84,31 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const {
     data: defaultStatusData,
     isLoading: loadingDefaultStatus,
+    error: statusError,
     refetch: refetchDefaultStatus,
   } = useQuery({
     queryKey: ['default-dataset-status'],
     queryFn: api.getDefaultDatasetStatus,
+    retry: 1,
     refetchInterval: (query) => {
+      if (query.state.status === 'error') return false;
       const st = query.state.data?.status;
-      return st === 'idle' || st === 'initializing' ? 1000 : false;
+      if (st !== 'idle' && st !== 'initializing') return false;
+      if (Date.now() - pollStartRef.current > 90000) return false;
+      return 1500;
     },
   });
 
   const defaultStatus = defaultStatusData ?? activeRes?.initialization;
+  const backendError =
+    !activeDatasetId && !activeRes?.active_dataset_id
+      ? ((activeError as Error | null)?.message || (statusError as Error | null)?.message || null)
+      : null;
 
   const { data: listData, isLoading: loadingDatasets, refetch: refetchDatasets } = useQuery({
     queryKey: ['datasets'],
     queryFn: api.listDatasets,
+    staleTime: 60000,
   });
 
   const datasets = listData?.datasets ?? [];
@@ -161,6 +178,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // Recover from a stale/deleted UUID by re-resolving the authoritative backend active dataset
   const recoverActiveDataset = useCallback(async (): Promise<string | null> => {
+    pollStartRef.current = Date.now();
     manualSelectionRef.current = false;
     await queryClient.cancelQueries({ queryKey: ['overview'] });
     await queryClient.cancelQueries({ queryKey: ['eda'] });
@@ -199,6 +217,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     queryKey: ['dataset-profile', activeDatasetId],
     queryFn: () => api.getDatasetProfile(activeDatasetId!),
     enabled: Boolean(activeDatasetId),
+    staleTime: 60000,
     retry: (failureCount, err) => {
       const status = (err as { status?: number })?.status;
       if (status === 404) return false;
@@ -289,6 +308,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         defaultStatus,
         loadingDefaultStatus,
         isResolvingActive,
+        backendError,
         refreshDefaultDataset,
         restoreDefaultDataset,
         recoverActiveDataset,

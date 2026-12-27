@@ -6,10 +6,42 @@ from fastapi import APIRouter
 
 from app.config import get_effective_llm_config, set_runtime_llm_config, settings
 from app.schemas import LLMConfigRequest
+from app.services.gdrive_service import get_default_dataset_status_snapshot
 from app.services.ml_service import _HAS_SHAP, _HAS_XGBOOST
 
 
 router = APIRouter(tags=["Health & Settings"])
+
+
+@router.get("/api/system/initialization-status")
+def get_initialization_status():
+    """Return real backend initialization state machine snapshot."""
+    snap = get_default_dataset_status_snapshot()
+    stages = snap.get("stages") or []
+    idx = snap.get("stage_index", 0)
+    total_stages = max(1, len(stages) - 1)
+    if snap.get("status") in ("ready", "degraded"):
+        progress = 100
+    elif snap.get("status") == "error":
+        progress = 0
+    else:
+        progress = min(99, round((idx / total_stages) * 100))
+
+    row_count = snap.get("row_count")
+    return {
+        "status": snap.get("status", "idle"),
+        "current_stage": snap.get("stage", "initializing_analytics"),
+        "message": snap.get("message", ""),
+        "progress": progress,
+        "dataset_id": snap.get("dataset_id"),
+        "dataset_name": snap.get("filename"),
+        "records_processed": row_count if snap.get("status") in ("ready", "degraded") else None,
+        "total_records": row_count,
+        "last_updated": snap.get("last_synced_at"),
+        "stale": bool(snap.get("stale", False)),
+        "cache_status": snap.get("cache_status"),
+        "error": snap.get("error"),
+    }
 
 
 @router.get("/api/health")

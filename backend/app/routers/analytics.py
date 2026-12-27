@@ -3,20 +3,91 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
+from app.models import ColumnMapping, Dataset
 from app.schemas import GlobalFilterParams
 from app.services.analytics_service import compute_overview_dashboard, compute_satisfaction_intelligence
-from app.services.cache_service import get_cached_response, make_cache_key, set_cached_response
+from app.services.cache_service import (
+    get_cached_response,
+    get_persistent_cache,
+    make_cache_key,
+    set_cached_response,
+    set_persistent_cache,
+)
 from app.services.filtering import apply_global_filters, get_dataset_and_df
+from app.services.gdrive_service import resolve_active_dataset
 
 
 logger = logging.getLogger("flipkart_csat.analytics")
 router = APIRouter(prefix="/api/datasets", tags=["Analytics"])
+fast_router = APIRouter(prefix="/api/analytics", tags=["Analytics"])
+
+
+def _has_active_filters(filters: GlobalFilterParams) -> bool:
+    return bool(
+        filters.date_start
+        or filters.date_end
+        or filters.csat_min is not None
+        or filters.csat_max is not None
+        or (filters.search_text and filters.search_text.strip())
+        or any(bool(v) for v in (filters.filters or {}).values())
+    )
+
+
+def _get_role_map_fast(db: Session, dataset_id: str) -> dict[str, str]:
+    mappings = db.query(ColumnMapping).filter(ColumnMapping.dataset_id == dataset_id).all()
+    role_map: dict[str, str] = {}
+    for m in mappings:
+        if m.semantic_role != "unmapped":
+            if m.semantic_role not in role_map or m.confirmed:
+                role_map[m.semantic_role] = m.column_name
+    return role_map
+
+
+def _get_or_compute_overview_fast(db: Session, dataset_id: str, version: str = "original") -> tuple[dict, str, str | None]:
+    """Return (overview_payload, cache_source['memory'|'disk'|'computed'], cached_at_iso) without reading CSV on cache hit."""
+    t0 = time.perf_counter()
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds:
+        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+
+    role_map = _get_role_map_fast(db, dataset_id)
+    ns = f"overview_{version}"
+    cached, src, cached_at = get_persistent_cache(dataset_id, ns, ds.updated_at, role_map, ds.checksum_sha256)
+    if cached is not None:
+        logger.info("Overview cache HIT (%s) dataset=%s in %.1f ms", src, dataset_id, (time.perf_counter() - t0) * 1000)
+        return cached, src or "disk", cached_at
+
+    dataset, df, full_role_map, col_profiles = _load_validated_dataset(db, dataset_id, version)
+    res = compute_overview_dashboard(df, full_role_map, col_profiles)
+    ts = set_persistent_cache(dataset_id, ns, dataset.updated_at, full_role_map, res, dataset.checksum_sha256)
+    logger.info("Overview cache MISS (computed) dataset=%s in %.1f ms", dataset_id, (time.perf_counter() - t0) * 1000)
+    return res, "computed", ts
+
+
+@fast_router.get("/overview")
+def get_fast_active_overview(
+    version: str = Query(default="original"),
+    db: Session = Depends(get_db),
+):
+    """Fast Overview endpoint resolving the authoritative active dataset from DB and returning cached analytics."""
+    ds = resolve_active_dataset(db)
+    if not ds:
+        raise HTTPException(status_code=404, detail="No active dataset registered yet.")
+    payload, src, cached_at = _get_or_compute_overview_fast(db, ds.id, version)
+    return {
+        **payload,
+        "dataset_id": ds.id,
+        "cache_hit": src in ("memory", "disk"),
+        "cache_source": src,
+        "cached_at": cached_at,
+    }
 
 
 def _load_validated_dataset(db: Session, dataset_id: str, version: str):
@@ -41,13 +112,9 @@ def get_overview(
     version: str = Query(default="original"),
     db: Session = Depends(get_db),
 ):
-    dataset, df, role_map, col_profiles = _load_validated_dataset(db, dataset_id, version)
-    cid = make_cache_key("overview", dataset_id=dataset_id, version=version, updated=dataset.updated_at, roles=role_map)
-    cached = get_cached_response(cid)
-    if cached is not None:
-        return cached
-    res = compute_overview_dashboard(df, role_map, col_profiles)
-    set_cached_response(cid, res)
+    if not dataset_id or not dataset_id.strip():
+        raise HTTPException(status_code=400, detail="Dataset ID must not be empty.")
+    res, _src, _ts = _get_or_compute_overview_fast(db, dataset_id.strip(), version)
     return res
 
 
@@ -57,6 +124,12 @@ def get_overview_filtered(
     filters: GlobalFilterParams,
     db: Session = Depends(get_db),
 ):
+    if not dataset_id or not dataset_id.strip():
+        raise HTTPException(status_code=400, detail="Dataset ID must not be empty.")
+    if not _has_active_filters(filters):
+        res, _src, _ts = _get_or_compute_overview_fast(db, dataset_id.strip(), filters.dataset_version)
+        return res
+
     dataset, df, role_map, col_profiles = _load_validated_dataset(db, dataset_id, filters.dataset_version)
     cid = make_cache_key(
         "overview", dataset_id=dataset_id, updated=dataset.updated_at, roles=role_map, f=filters.model_dump()

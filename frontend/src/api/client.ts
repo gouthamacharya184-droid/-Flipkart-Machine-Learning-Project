@@ -25,21 +25,36 @@ export function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const resp = await fetch(apiUrl(path), init);
-  if (!resp.ok) {
-    let msg = `Request failed (${resp.status})`;
-    try {
-      const data = await resp.json();
-      if (data?.detail) {
-        msg = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
-      }
-    } catch {
-      // ignore non-JSON body
-    }
-    throw new ApiError(msg, resp.status);
+async function requestJson<T>(path: string, init?: RequestInit, timeoutMs = 45000): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  if (init?.signal) {
+    init.signal.addEventListener('abort', () => controller.abort(), { once: true });
   }
-  return resp.json() as Promise<T>;
+  try {
+    const resp = await fetch(apiUrl(path), { ...init, signal: controller.signal });
+    if (!resp.ok) {
+      let msg = `Request failed (${resp.status})`;
+      try {
+        const data = await resp.json();
+        if (data?.detail) {
+          msg = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+        }
+      } catch {
+        // ignore non-JSON body
+      }
+      throw new ApiError(msg, resp.status);
+    }
+    return (await resp.json()) as T;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    if ((err as Error)?.name === 'AbortError') {
+      throw new ApiError(`Request to ${path} timed out after ${Math.round(timeoutMs / 1000)}s.`, 408);
+    }
+    throw new ApiError('Unable to connect to the analytics backend.', 0);
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export function uploadCsvWithProgress(
@@ -84,8 +99,8 @@ export function uploadCsvWithProgress(
 }
 
 export const api = {
-  getHealth: () => requestJson<any>('/api/health'),
-  getSettings: () => requestJson<any>('/api/settings'),
+  getHealth: () => requestJson<any>('/api/health', undefined, 10000),
+  getSettings: () => requestJson<any>('/api/settings', undefined, 10000),
   updateLlmSettings: (payload: { provider: string; api_key?: string; model?: string }) =>
     requestJson<any>('/api/settings/llm', {
       method: 'POST',
@@ -93,9 +108,10 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  listDatasets: () => requestJson<{ datasets: DatasetSummary[] }>('/api/datasets'),
-  getActiveDataset: () => requestJson<ActiveDatasetResponse>('/api/datasets/active'),
-  getDefaultDatasetStatus: () => requestJson<DefaultDatasetStatus>('/api/datasets/default/status'),
+  listDatasets: () => requestJson<{ datasets: DatasetSummary[] }>('/api/datasets', undefined, 15000),
+  getActiveDataset: () => requestJson<ActiveDatasetResponse>('/api/datasets/active', undefined, 15000),
+  getDefaultDatasetStatus: () => requestJson<DefaultDatasetStatus>('/api/datasets/default/status', undefined, 15000),
+  getInitializationStatus: () => requestJson<any>('/api/system/initialization-status', undefined, 15000),
   refreshDefaultDataset: (sync = false) =>
     requestJson<DefaultDatasetStatus>(`/api/datasets/default/refresh?sync=${sync}`, { method: 'POST' }),
   restoreDefaultDataset: (sync = false) =>
@@ -117,6 +133,8 @@ export const api = {
   getAvailableFilters: (datasetId: string, version: string) =>
     requestJson<AvailableFiltersResponse>(`/api/datasets/${datasetId}/filters?version=${version}`),
 
+  getFastOverview: (version = 'original') =>
+    requestJson<any>(`/api/analytics/overview?version=${encodeURIComponent(version)}`, undefined, 30000),
   getOverview: (datasetId: string, filters: GlobalFilterParams) =>
     requestJson<any>(`/api/datasets/${datasetId}/overview`, {
       method: 'POST',

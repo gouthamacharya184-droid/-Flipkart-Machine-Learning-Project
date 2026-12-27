@@ -314,4 +314,19 @@ describe('Flipkart CSAT Intelligence Platform Frontend', () => {
     expect(requestedOverviewIds).toContain('ds-1');
     expect(activeCalls).toBeGreaterThanOrEqual(2);
   });
+
+  it('shows clear backend unreachable error instead of infinite loading', async () => {
+    globalThis.fetch = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }) as any;
+
+    renderAt('/');
+    await waitFor(
+      () => {
+        expect(screen.getAllByText('Unable to connect to the analytics backend.').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getByText('Retry Google Drive Sync')).toBeInTheDocument();
+      },
+      { timeout: 5000 }
+    );
+  });
 });

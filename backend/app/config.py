@@ -12,6 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BACKEND_ROOT.parent
+_DEFAULT_STORAGE_ROOT = Path("/tmp/storage") if os.environ.get("VERCEL") else (BACKEND_ROOT / "storage")
 
 
 class Settings(BaseSettings):
@@ -28,8 +29,8 @@ class Settings(BaseSettings):
     API_HOST: str = "127.0.0.1"
     API_PORT: int = 8001
 
-    DATABASE_URL: str = f"sqlite:///{(BACKEND_ROOT / 'storage' / 'flipkart_csat.db').as_posix()}"
-    STORAGE_DIR: str = str(BACKEND_ROOT / "storage")
+    DATABASE_URL: str = f"sqlite:///{(_DEFAULT_STORAGE_ROOT / 'flipkart_csat.db').as_posix()}"
+    STORAGE_DIR: str = str(_DEFAULT_STORAGE_ROOT)
     MAX_UPLOAD_MB: int = 150
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
 

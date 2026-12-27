@@ -21,7 +21,13 @@ from app import database
 from app.config import settings
 from app.models import ColumnMapping, Dataset
 from app.services.analytics_service import compute_overview_dashboard
-from app.services.cache_service import invalidate_dataset_cache, make_cache_key, set_cached_response
+from app.services.cache_service import (
+    get_persistent_cache,
+    invalidate_dataset_cache,
+    make_cache_key,
+    set_cached_response,
+    set_persistent_cache,
+)
 from app.services.cleaning_service import reset_cleaning_steps
 from app.services.csv_profiler import (
     detect_encoding_and_delimiter,
@@ -370,11 +376,37 @@ def _validate_and_profile_temp_csv(temp_path: Path) -> Tuple[str, str, Any, Dict
     return encoding, delimiter, df, profile, suggested_mappings
 
 
+def _get_role_map(db: Session, dataset_id: str) -> Dict[str, str]:
+    mappings = db.query(ColumnMapping).filter(ColumnMapping.dataset_id == dataset_id).all()
+    role_map: Dict[str, str] = {}
+    for m in mappings:
+        if m.semantic_role != "unmapped":
+            if m.semantic_role not in role_map or m.confirmed:
+                role_map[m.semantic_role] = m.column_name
+    return role_map
+
+
 def _prewarm_overview_cache(db: Session, dataset_id: str) -> None:
+    _set_state(stage="preparing_analytics", message="Checking persistent analytics cache...")
+    ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if ds is not None:
+        role_map = _get_role_map(db, dataset_id)
+        cached, _src, _ts = get_persistent_cache(
+            dataset_id, "overview_original", ds.updated_at, role_map, ds.checksum_sha256
+        )
+        if cached is not None:
+            _set_state(stage="loading_visualizations", message="Loaded precomputed analytics from cache.")
+            cid = make_cache_key("overview", dataset_id=dataset_id, version="original", updated=ds.updated_at, roles=role_map)
+            set_cached_response(cid, cached)
+            return
+
     _set_state(stage="preparing_analytics", message="Preparing overview metrics and analytics...")
     dataset, df, role_map, col_profiles = get_dataset_and_df(db, dataset_id, "original")
     _set_state(stage="loading_visualizations", message="Loading interactive dashboard visualizations...")
     overview_payload = compute_overview_dashboard(df, role_map, col_profiles)
+    set_persistent_cache(
+        dataset_id, "overview_original", dataset.updated_at, role_map, overview_payload, dataset.checksum_sha256
+    )
     cid = make_cache_key("overview", dataset_id=dataset_id, version="original", updated=dataset.updated_at, roles=role_map)
     set_cached_response(cid, overview_payload)
 
@@ -404,17 +436,17 @@ def sync_default_dataset(force_refresh: bool = False, make_active_default: bool 
                 stale=False,
             )
 
-            # Policy 1: cache_only or already checked on this server startup
+            # Policy 1: Normal startup reuses any valid registered local cache WITHOUT hitting Google Drive.
+            # Google Drive is only contacted on first import (no valid cache), explicit manual refresh,
+            # or when DEFAULT_DATASET_REFRESH_POLICY == "always".
             should_use_cache_directly = (
                 not force_refresh
                 and has_valid_cache
                 and settings.DEFAULT_DATASET_CACHE_ENABLED
-                and (
-                    settings.DEFAULT_DATASET_REFRESH_POLICY == "cache_only"
-                    or (_CHECKED_THIS_BOOT and settings.DEFAULT_DATASET_REFRESH_POLICY == "check_on_startup")
-                )
+                and settings.DEFAULT_DATASET_REFRESH_POLICY != "always"
             )
             if should_use_cache_directly and existing is not None:
+                _CHECKED_THIS_BOOT = True
                 if make_active_default and not existing.is_default:
                     existing.is_default = True
                     db.commit()

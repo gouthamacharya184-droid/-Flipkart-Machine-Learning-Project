@@ -63,6 +63,7 @@ export const OverviewDashboard: React.FC = () => {
     filters,
     defaultStatus,
     isResolvingActive,
+    backendError,
     refreshDefaultDataset,
     recoverActiveDataset,
     isSyncingDefault,
@@ -74,6 +75,7 @@ export const OverviewDashboard: React.FC = () => {
     queryKey: ['overview', activeDatasetId, filters],
     queryFn: () => api.getOverview(activeDatasetId!, filters),
     enabled: Boolean(activeDatasetId) && !isResolvingActive,
+    staleTime: 60000,
     retry: (failureCount, err) => {
       const status = (err as { status?: number })?.status;
       if (status === 404) return false;
@@ -94,7 +96,13 @@ export const OverviewDashboard: React.FC = () => {
   }, [error, activeDatasetId, recoverActiveDataset]);
 
   if (!activeDatasetId || isResolvingActive) {
-    return <StartupSyncCard status={defaultStatus} onRetry={() => recoverActiveDataset()} />;
+    return (
+      <StartupSyncCard
+        status={defaultStatus}
+        backendError={backendError}
+        onRetry={() => recoverActiveDataset()}
+      />
+    );
   }
 
   if (isLoading) {

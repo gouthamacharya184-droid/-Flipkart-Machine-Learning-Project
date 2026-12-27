@@ -256,15 +256,17 @@ const STAGE_LABELS: Record<string, string> = {
 
 export const StartupSyncCard: React.FC<{
   status: DefaultDatasetStatus | undefined;
+  backendError?: string | null;
   onRetry: () => void;
-}> = ({ status, onRetry }) => {
-  const isError = status?.status === 'error';
+}> = ({ status, backendError, onRetry }) => {
+  const isError = Boolean(backendError) || status?.status === 'error';
+  const errorMessage = backendError || status?.error;
   const stages = status?.stages || Object.keys(STAGE_LABELS);
   const currentIdx = status?.stage_index ?? 0;
 
   return (
-    <Card className="p-8 max-w-2xl mx-auto my-8">
-      <div className="flex items-start gap-4">
+    <Card className="p-5 sm:p-8 max-w-2xl mx-auto my-6 sm:my-8">
+      <div className="flex flex-col sm:flex-row items-start gap-4">
         <div
           className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
             isError ? 'bg-red-50 text-[#DC2626]' : 'bg-[#EFF6FF] text-[#2563EB]'
@@ -276,14 +278,18 @@ export const StartupSyncCard: React.FC<{
             <Cloud className="w-6 h-6" />
           )}
         </div>
-        <div className="flex-1 min-w-0">
-          <h2 className="text-lg font-display font-bold text-[#102A56]">
-            {isError
-              ? 'Default Google Drive Dataset Synchronization Failed'
+        <div className="flex-1 min-w-0 w-full">
+          <h2 className="text-base sm:text-lg font-display font-bold text-[#102A56]">
+            {backendError
+              ? 'Unable to connect to the analytics backend.'
+              : isError
+              ? 'Dataset initialization failed. Please retry.'
               : 'Loading Flipkart Customer Service Dataset'}
           </h2>
           <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
-            {status?.message || 'Connecting to backend analytics service...'}
+            {backendError
+              ? 'Verify that the FastAPI backend is running on port 8001 (or VITE_API_BASE_URL is configured correctly) and click Retry.'
+              : status?.message || 'Connecting to backend analytics service...'}
           </p>
 
           {!isError ? (
@@ -316,9 +322,9 @@ export const StartupSyncCard: React.FC<{
             </div>
           ) : (
             <div className="mt-4 space-y-3">
-              {status?.error && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900">
-                  {status.error}
+              {errorMessage && errorMessage !== 'Unable to connect to the analytics backend.' && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900 break-words">
+                  {errorMessage}
                 </div>
               )}
               <Button size="sm" onClick={onRetry}>

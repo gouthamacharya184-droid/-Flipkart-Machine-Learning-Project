@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -24,6 +25,7 @@ from app.services.csv_profiler import (
 )
 from app.services.filtering import build_available_filters, get_dataset_and_df
 from app.services.gdrive_service import (
+    default_dataset_id,
     ensure_default_dataset_async,
     get_default_dataset_status_snapshot,
     resolve_active_dataset,
@@ -231,8 +233,12 @@ def get_dataset_profile(
     db: Session = Depends(get_db),
 ):
     dataset = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not dataset and os.environ.get("VERCEL") and dataset_id == default_dataset_id():
+        ensure_default_dataset_async(force_refresh=False)
+        db.expire_all()
+        dataset = db.query(Dataset).filter(Dataset.id == dataset_id).first()
     if not dataset:
-        raise HTTPException(status_code=404, detail="Dataset not found.")
+        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
     mappings = db.query(ColumnMapping).filter(ColumnMapping.dataset_id == dataset_id).all()
     return clean_json({
         "dataset": _to_summary(dataset).model_dump(),

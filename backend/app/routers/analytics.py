@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -21,7 +22,7 @@ from app.services.cache_service import (
     set_persistent_cache,
 )
 from app.services.filtering import apply_global_filters, get_dataset_and_df
-from app.services.gdrive_service import ensure_default_dataset_async, resolve_active_dataset
+from app.services.gdrive_service import default_dataset_id, ensure_default_dataset_async, resolve_active_dataset
 
 
 logger = logging.getLogger("flipkart_csat.analytics")
@@ -54,6 +55,10 @@ def _get_or_compute_overview_fast(db: Session, dataset_id: str, version: str = "
     """Return (overview_payload, cache_source['memory'|'disk'|'computed'], cached_at_iso) without reading CSV on cache hit."""
     t0 = time.perf_counter()
     ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not ds and os.environ.get("VERCEL") and dataset_id == default_dataset_id():
+        ensure_default_dataset_async(force_refresh=False)
+        db.expire_all()
+        ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
     if not ds:
         raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
 
@@ -97,11 +102,19 @@ def get_fast_active_overview(
 def _load_validated_dataset(db: Session, dataset_id: str, version: str):
     if not dataset_id or not dataset_id.strip():
         raise HTTPException(status_code=400, detail="Dataset ID must not be empty.")
+    did = dataset_id.strip()
     try:
-        return get_dataset_and_df(db, dataset_id.strip(), version)
+        return get_dataset_and_df(db, did, version)
     except KeyError as exc:
-        logger.warning("Analytics lookup failed: dataset '%s' not found.", dataset_id)
-        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.") from exc
+        if os.environ.get("VERCEL") and did == default_dataset_id():
+            ensure_default_dataset_async(force_refresh=False)
+            db.expire_all()
+            try:
+                return get_dataset_and_df(db, did, version)
+            except KeyError:
+                pass
+        logger.warning("Analytics lookup failed: dataset '%s' not found.", did)
+        raise HTTPException(status_code=404, detail=f"Dataset '{did}' not found.") from exc
     except FileNotFoundError as exc:
         logger.error("Analytics file missing for dataset '%s': %s", dataset_id, exc)
         raise HTTPException(status_code=404, detail=str(exc)) from exc

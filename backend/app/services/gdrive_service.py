@@ -184,6 +184,12 @@ def get_default_dataset_status_snapshot() -> Dict[str, Any]:
     return clean_json(snap)
 
 
+def default_dataset_id(file_id: str | None = None) -> str:
+    """Deterministic UUIDv5 for the configured Google Drive dataset across all serverless containers."""
+    fid = (file_id or settings.GOOGLE_DRIVE_FILE_ID).strip()
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"flipkart-csat:gdrive:{fid}"))
+
+
 def _find_default_dataset(db: Session) -> Optional[Dataset]:
     ds = db.query(Dataset).filter(Dataset.is_default.is_(True)).order_by(Dataset.updated_at.desc()).first()
     if ds:
@@ -540,7 +546,7 @@ def sync_default_dataset(force_refresh: bool = False, make_active_default: bool 
                     existing.cache_status = "fresh"
                     dataset = existing
                 else:
-                    dataset_id = str(uuid.uuid4())
+                    dataset_id = default_dataset_id(file_id)
                     target_path = safe_resolve_path(settings.originals_dir, f"{dataset_id}_{dl_filename}")
                     os.replace(str(temp_path), str(target_path))
                     temp_path = None

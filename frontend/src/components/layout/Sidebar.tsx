@@ -42,12 +42,12 @@ export const Sidebar: React.FC<{
     const isMini = !isMobile && collapsed;
     return (
       <div
-        className={`flex flex-col h-full bg-white border-r border-[#E5EAF3] select-none transition-[width] duration-200 ${
+        className={`flex flex-col h-full overflow-hidden bg-white border-r border-[#E5EAF3] select-none transition-[width] duration-200 ${
           isMini ? 'w-[72px]' : 'w-64'
         }`}
       >
         {/* Brand header */}
-        <div className="px-4 py-4 border-b border-[#E5EAF3] flex items-center justify-between gap-2">
+        <div className="shrink-0 px-4 py-4 border-b border-[#E5EAF3] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 shrink-0 rounded-xl bg-[#102A56] text-white flex items-center justify-center font-display font-bold text-sm shadow-sm">
               FK
@@ -86,7 +86,7 @@ export const Sidebar: React.FC<{
         </div>
 
         {/* Navigation items */}
-        <nav className="flex-1 overflow-y-auto px-2.5 py-4 space-y-1" aria-label="Main navigation">
+        <nav className="flex-1 min-h-0 overflow-y-auto px-2.5 py-4 space-y-1" aria-label="Main navigation">
           {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
@@ -112,7 +112,7 @@ export const Sidebar: React.FC<{
 
         {/* Active Dataset Summary Footer */}
         {!isMini && (
-          <div className="p-3.5 m-3 rounded-xl bg-[#F5F8FF] border border-[#E5EAF3]">
+          <div className="shrink-0 mt-auto p-3.5 m-3 rounded-xl bg-[#F5F8FF] border border-[#E5EAF3]">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
               Active Dataset
             </div>
@@ -136,7 +136,7 @@ export const Sidebar: React.FC<{
 
   return (
     <>
-      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen">{renderContent(false)}</aside>
+      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen overflow-hidden bg-white">{renderContent(false)}</aside>
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
           <div className="fixed inset-0 bg-[#102A56]/35 backdrop-blur-[1px]" onClick={onClose} />

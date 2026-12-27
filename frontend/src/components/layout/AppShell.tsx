@@ -28,7 +28,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const showFilterBar = FILTER_ENABLED_PATHS.has(location.pathname);
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden flex bg-[#F5F8FF] text-[#14213D]">
+    <div className="min-h-screen w-full overflow-x-clip flex items-stretch bg-[#F5F8FF] text-[#14213D]">
       <Sidebar
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}

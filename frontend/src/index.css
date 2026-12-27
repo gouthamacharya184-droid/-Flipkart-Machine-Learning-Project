@@ -8,7 +8,7 @@
     background-color: #F5F8FF;
     color: #14213D;
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    overflow-x: hidden;
+    overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
   }
 

@@ -53,6 +53,27 @@ app.add_middleware(
 )
 
 
+class DatasetNotFoundError(Exception):
+    """Structured 404 carrying active_dataset_id for one-step client recovery."""
+
+    def __init__(self, dataset_id: str, active_dataset_id: str | None = None):
+        self.dataset_id = dataset_id
+        self.active_dataset_id = active_dataset_id
+        super().__init__(f"Dataset '{dataset_id}' not found.")
+
+
+@app.exception_handler(DatasetNotFoundError)
+async def dataset_not_found_handler(_request: Request, exc: DatasetNotFoundError):
+    return JSONResponse(
+        status_code=404,
+        content={
+            "detail": f"Dataset '{exc.dataset_id}' not found.",
+            "code": "DATASET_NOT_FOUND",
+            "active_dataset_id": exc.active_dataset_id,
+        },
+    )
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(_request: Request, exc: Exception):
     logger.exception("Unhandled server exception")

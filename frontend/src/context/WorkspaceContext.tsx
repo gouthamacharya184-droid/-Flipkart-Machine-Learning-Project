@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../api/client';
+import { ACTIVE_DATASET_STORAGE_KEY, api } from '../api/client';
 import {
   DatasetDetailResponse,
   DatasetSummary,
@@ -159,6 +159,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
       if (activeDatasetId !== backendActiveId) {
         setActiveDatasetIdState(backendActiveId);
+        try {
+          window.localStorage.setItem(ACTIVE_DATASET_STORAGE_KEY, backendActiveId);
+        } catch {
+          // ignore storage errors
+        }
         setDatasetVersionState('original');
         setFilters(emptyFilters('original'));
         setActiveModelId(null);

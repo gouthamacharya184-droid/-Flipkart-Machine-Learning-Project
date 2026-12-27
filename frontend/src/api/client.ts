@@ -28,7 +28,22 @@ export function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 
-async function requestJson<T>(path: string, init?: RequestInit, timeoutMs = 45000): Promise<T> {
+export const ACTIVE_DATASET_STORAGE_KEY = 'csat.activeDataset.v2';
+
+function extractNotFoundPayload(data: any): { detail?: string; code?: string; active_dataset_id?: string } {
+  if (!data || typeof data !== 'object') return {};
+  if (data.detail && typeof data.detail === 'object') {
+    return data.detail;
+  }
+  return data;
+}
+
+async function requestJson<T>(
+  path: string,
+  init?: RequestInit,
+  timeoutMs = 45000,
+  retriedDatasetId = false
+): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   if (init?.signal) {
@@ -42,7 +57,32 @@ async function requestJson<T>(path: string, init?: RequestInit, timeoutMs = 4500
       if (contentType.includes('application/json')) {
         try {
           const data = await resp.json();
-          if (data?.detail) {
+          const info = extractNotFoundPayload(data);
+          // Single-step self-healing retry on structured DATASET_NOT_FOUND 404
+          if (
+            resp.status === 404 &&
+            !retriedDatasetId &&
+            info.code === 'DATASET_NOT_FOUND' &&
+            info.active_dataset_id
+          ) {
+            const m = path.match(/\/api\/datasets\/([^/?#]+)/);
+            const staleId = m?.[1];
+            if (staleId && staleId !== info.active_dataset_id) {
+              try {
+                window.localStorage.setItem(ACTIVE_DATASET_STORAGE_KEY, info.active_dataset_id);
+              } catch {
+                // ignore storage errors
+              }
+              const nextPath = path.replace(
+                `/api/datasets/${staleId}`,
+                `/api/datasets/${info.active_dataset_id}`
+              );
+              return await requestJson<T>(nextPath, init, timeoutMs, true);
+            }
+          }
+          if (info.detail) {
+            msg = typeof info.detail === 'string' ? info.detail : JSON.stringify(info.detail);
+          } else if (data?.detail) {
             msg = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
           }
         } catch {

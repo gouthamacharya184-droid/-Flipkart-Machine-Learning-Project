@@ -46,7 +46,10 @@ def test_active_dataset_clears_stale_in_memory_uuid_and_returns_valid_record(tes
         json={"dataset_version": "original"},
     )
     assert stale_ov.status_code == 404
-    assert "a7ac1d4c-e0de-4d35-91a7-f3666673f93c" in stale_ov.json()["detail"]
+    stale_body = stale_ov.json()
+    assert "a7ac1d4c-e0de-4d35-91a7-f3666673f93c" in stale_body["detail"]
+    assert stale_body["code"] == "DATASET_NOT_FOUND"
+    assert stale_body["active_dataset_id"] == real_id
 
     # Concurrent/repeated active lookups remain consistent and do not duplicate records
     ids = [client.get("/api/datasets/active").json()["active_dataset_id"] for _ in range(5)]

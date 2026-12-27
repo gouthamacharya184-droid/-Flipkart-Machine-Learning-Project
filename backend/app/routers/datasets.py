@@ -227,6 +227,29 @@ def list_datasets(db: Session = Depends(get_db)):
     return {"datasets": [_to_summary(d).model_dump() for d in rows]}
 
 
+def _dataset_not_found(db: Session, dataset_id: str):
+    from app.main import DatasetNotFoundError
+
+    active_ds = resolve_active_dataset(db)
+    active_id = active_ds.id if active_ds else (default_dataset_id() if os.environ.get("VERCEL") else None)
+    return DatasetNotFoundError(dataset_id, active_id)
+
+
+@router.get("/{dataset_id}")
+def get_dataset_summary(
+    dataset_id: str,
+    db: Session = Depends(get_db),
+):
+    dataset = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not dataset and os.environ.get("VERCEL") and dataset_id == default_dataset_id():
+        ensure_default_dataset_async(force_refresh=False)
+        db.expire_all()
+        dataset = db.query(Dataset).filter(Dataset.id == dataset_id).first()
+    if not dataset:
+        raise _dataset_not_found(db, dataset_id)
+    return _to_summary(dataset).model_dump()
+
+
 @router.get("/{dataset_id}/profile")
 def get_dataset_profile(
     dataset_id: str,
@@ -238,7 +261,7 @@ def get_dataset_profile(
         db.expire_all()
         dataset = db.query(Dataset).filter(Dataset.id == dataset_id).first()
     if not dataset:
-        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+        raise _dataset_not_found(db, dataset_id)
     mappings = db.query(ColumnMapping).filter(ColumnMapping.dataset_id == dataset_id).all()
     return clean_json({
         "dataset": _to_summary(dataset).model_dump(),

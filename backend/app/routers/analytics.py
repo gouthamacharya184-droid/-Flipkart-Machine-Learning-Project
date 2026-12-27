@@ -51,6 +51,14 @@ def _get_role_map_fast(db: Session, dataset_id: str) -> dict[str, str]:
     return role_map
 
 
+def _dataset_not_found(db: Session, dataset_id: str):
+    from app.main import DatasetNotFoundError
+
+    active_ds = resolve_active_dataset(db)
+    active_id = active_ds.id if active_ds else (default_dataset_id() if os.environ.get("VERCEL") else None)
+    return DatasetNotFoundError(dataset_id, active_id)
+
+
 def _get_or_compute_overview_fast(db: Session, dataset_id: str, version: str = "original") -> tuple[dict, str, str | None]:
     """Return (overview_payload, cache_source['memory'|'disk'|'computed'], cached_at_iso) without reading CSV on cache hit."""
     t0 = time.perf_counter()
@@ -60,7 +68,7 @@ def _get_or_compute_overview_fast(db: Session, dataset_id: str, version: str = "
         db.expire_all()
         ds = db.query(Dataset).filter(Dataset.id == dataset_id).first()
     if not ds:
-        raise HTTPException(status_code=404, detail=f"Dataset '{dataset_id}' not found.")
+        raise _dataset_not_found(db, dataset_id)
 
     role_map = _get_role_map_fast(db, dataset_id)
     ns = f"overview_{version}"
@@ -114,7 +122,7 @@ def _load_validated_dataset(db: Session, dataset_id: str, version: str):
             except KeyError:
                 pass
         logger.warning("Analytics lookup failed: dataset '%s' not found.", did)
-        raise HTTPException(status_code=404, detail=f"Dataset '{did}' not found.") from exc
+        raise _dataset_not_found(db, did) from exc
     except FileNotFoundError as exc:
         logger.error("Analytics file missing for dataset '%s': %s", dataset_id, exc)
         raise HTTPException(status_code=404, detail=str(exc)) from exc

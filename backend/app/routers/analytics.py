@@ -21,7 +21,7 @@ from app.services.cache_service import (
     set_persistent_cache,
 )
 from app.services.filtering import apply_global_filters, get_dataset_and_df
-from app.services.gdrive_service import resolve_active_dataset
+from app.services.gdrive_service import ensure_default_dataset_async, resolve_active_dataset
 
 
 logger = logging.getLogger("flipkart_csat.analytics")
@@ -78,6 +78,10 @@ def get_fast_active_overview(
 ):
     """Fast Overview endpoint resolving the authoritative active dataset from DB and returning cached analytics."""
     ds = resolve_active_dataset(db)
+    if not ds and settings.AUTO_INITIALIZE_DEFAULT_DATASET and settings.DEFAULT_DATASET_SOURCE == "google_drive":
+        ensure_default_dataset_async(force_refresh=False)
+        db.expire_all()
+        ds = resolve_active_dataset(db)
     if not ds:
         raise HTTPException(status_code=404, detail="No active dataset registered yet.")
     payload, src, cached_at = _get_or_compute_overview_fast(db, ds.id, version)

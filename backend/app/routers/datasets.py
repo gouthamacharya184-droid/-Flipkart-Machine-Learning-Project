@@ -147,8 +147,17 @@ def get_active_dataset(db: Session = Depends(get_db)):
     if settings.AUTO_INITIALIZE_DEFAULT_DATASET and settings.DEFAULT_DATASET_SOURCE == "google_drive":
         if snap.get("status") == "idle":
             snap = ensure_default_dataset_async(force_refresh=False)
+            if snap.get("dataset_id"):
+                ds = resolve_active_dataset(db)
+                if ds is not None:
+                    return {
+                        "active_dataset_id": ds.id,
+                        "dataset": _to_summary(ds).model_dump(mode="json"),
+                        "status": "degraded" if snap.get("stale") else "ready",
+                        "initialization": snap,
+                    }
     return {
-        "active_dataset_id": None,
+        "active_dataset_id": snap.get("dataset_id"),
         "dataset": None,
         "status": snap.get("status", "idle"),
         "initialization": snap,

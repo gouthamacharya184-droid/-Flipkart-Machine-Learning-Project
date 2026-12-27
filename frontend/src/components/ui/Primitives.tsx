@@ -288,7 +288,7 @@ export const StartupSyncCard: React.FC<{
           </h2>
           <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
             {backendError
-              ? 'Verify that the FastAPI backend is running on port 8001 (or VITE_API_BASE_URL is configured correctly) and click Retry.'
+              ? 'The analytics service could not be reached right now. Please try again in a moment.'
               : status?.message || 'Connecting to backend analytics service...'}
           </p>
 

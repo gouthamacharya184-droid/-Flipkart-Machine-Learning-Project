@@ -1,0 +1,9 @@
+# Optional / local-dev & test dependencies (kept out of Vercel runtime bundle to stay within limits)
+-r requirements.txt
+xgboost>=2.1.0
+lightgbm>=4.5.0
+nltk>=3.9.0
+pytest>=8.3.0
+pytest-asyncio>=0.24.0
+# Optional for enhanced SHAP explainability:
+# shap>=0.46.0

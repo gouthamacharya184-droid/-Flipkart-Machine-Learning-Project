@@ -1,0 +1,13 @@
+storage/
+tests/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.db
+*.db-shm
+*.db-wal
+*.csv
+*.tmp
+.env
+.env.local
+requirements-dev.txt

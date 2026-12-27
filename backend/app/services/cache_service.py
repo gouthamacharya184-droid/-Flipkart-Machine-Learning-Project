@@ -27,7 +27,8 @@ _MAX_RESP_ITEMS = 64
 
 
 def _disk_cache_dir() -> Path:
-    d = settings.storage_root / "cache"
+    env_cache = os.environ.get("CACHE_DIR", "").strip()
+    d = Path(env_cache) if env_cache else (settings.storage_root / "cache")
     d.mkdir(parents=True, exist_ok=True)
     return d
 

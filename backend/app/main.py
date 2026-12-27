@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -27,7 +28,11 @@ async def lifespan(_app: FastAPI):
     settings.ensure_storage_dirs()
     init_db()
     logger.info("Initialized database and storage directories at %s", settings.storage_root)
-    if settings.AUTO_INITIALIZE_DEFAULT_DATASET and settings.DEFAULT_DATASET_SOURCE == "google_drive":
+    if (
+        not os.environ.get("VERCEL")
+        and settings.AUTO_INITIALIZE_DEFAULT_DATASET
+        and settings.DEFAULT_DATASET_SOURCE == "google_drive"
+    ):
         ensure_default_dataset_async(force_refresh=False)
     yield
 

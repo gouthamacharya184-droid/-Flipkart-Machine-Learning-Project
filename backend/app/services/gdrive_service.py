@@ -633,8 +633,11 @@ def sync_default_dataset(force_refresh: bool = False, make_active_default: bool 
 
 
 def ensure_default_dataset_async(force_refresh: bool = False) -> Dict[str, Any]:
-    """Start idempotent background Google Drive initialization if not already running or complete."""
+    """Start idempotent Google Drive initialization (synchronous on Vercel serverless to avoid frozen threads)."""
     global _INIT_THREAD
+
+    if os.environ.get("VERCEL"):
+        return sync_default_dataset(force_refresh=force_refresh, make_active_default=True)
 
     with _STATE_LOCK:
         running = _INIT_THREAD is not None and _INIT_THREAD.is_alive()

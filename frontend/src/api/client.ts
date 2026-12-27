@@ -33,17 +33,28 @@ async function requestJson<T>(path: string, init?: RequestInit, timeoutMs = 4500
   }
   try {
     const resp = await fetch(apiUrl(path), { ...init, signal: controller.signal });
+    const contentType = resp.headers.get('content-type') || '';
     if (!resp.ok) {
       let msg = `Request failed (${resp.status})`;
-      try {
-        const data = await resp.json();
-        if (data?.detail) {
-          msg = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+      if (contentType.includes('application/json')) {
+        try {
+          const data = await resp.json();
+          if (data?.detail) {
+            msg = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
+          }
+        } catch {
+          // ignore non-JSON body
         }
-      } catch {
-        // ignore non-JSON body
+      } else if (contentType.includes('text/html')) {
+        msg = `API endpoint ${path} returned HTML instead of JSON (HTTP ${resp.status}). Verify backend routing or VITE_API_BASE_URL.`;
       }
       throw new ApiError(msg, resp.status);
+    }
+    if (contentType.includes('text/html')) {
+      throw new ApiError(
+        `API endpoint ${path} returned HTML instead of JSON. Backend is not routed behind /api/* (check Vercel Root Directory or VITE_API_BASE_URL).`,
+        502
+      );
     }
     return (await resp.json()) as T;
   } catch (err) {

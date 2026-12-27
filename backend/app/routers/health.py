@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
+from sqlalchemy import text
 
+from app import database
 from app.config import get_effective_llm_config, set_runtime_llm_config, settings
 from app.schemas import LLMConfigRequest
 from app.services.gdrive_service import get_default_dataset_status_snapshot
@@ -45,12 +47,24 @@ def get_initialization_status():
 
 
 @router.get("/api/health")
-def health_check():
+def health_check(response: Response):
+    db_ok = False
+    try:
+        with database.engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+    if not db_ok:
+        response.status_code = 503
     return {
-        "status": "ok",
+        "status": "ok" if db_ok else "degraded",
+        "ready": db_ok,
+        "version": "1.0.0",
         "app": settings.APP_NAME,
         "environment": settings.APP_ENV,
         "database_backend": "postgresql" if "postgres" in settings.DATABASE_URL else "sqlite",
+        "database_connected": db_ok,
         "capabilities": {
             "xgboost": _HAS_XGBOOST,
             "shap": _HAS_SHAP,
